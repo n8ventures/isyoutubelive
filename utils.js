@@ -1,3 +1,76 @@
+const needle = require('needle');
+
+const BROWSER_UA =
+	'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+// needle's own defaults have NO response/read timeout, so a stalled YouTube
+// connection stays open (and keeps buffering) forever. These make needle abort
+// the socket itself, which a caller-side Promise.race timeout can never do.
+function defaultFetchOptions() {
+	return {
+		follow_max: 3,
+		// Close the socket after every response so connections can never pile up.
+		connection: 'close',
+		open_timeout: 8000,
+		response_timeout: 10000,
+		read_timeout: 12000,
+		headers: {
+			'User-Agent': BROWSER_UA,
+			'Accept-Language': 'en-US,en;q=0.9',
+			// No compression: needle 3.5.0 instantiates its Gunzip/Brotli decoders without
+			// `new`, which Node 26 flags as DEP0184 and plans to turn into an error.
+			'Accept-Encoding': 'identity',
+			// Best-effort: skips the EU-style consent interstitial some IPs get.
+			Cookie: 'CONSENT=YES+1; SOCS=CAI',
+		},
+	};
+}
+
+async function fetchPage(url, overrides = {}) {
+	const res = await needle('get', encodeURI(url), { ...defaultFetchOptions(), ...overrides });
+	const body =
+		typeof res.body === 'string'
+			? res.body
+			: Buffer.isBuffer(res.body)
+				? res.body.toString('utf8')
+				: '';
+	return { status: res.statusCode, body };
+}
+
+function extractInitialData(body, status) {
+	const match = body.match(/var ytInitialData = (.*?);<\/script>/s);
+	if (!match) {
+		let reason = `HTTP ${status}`;
+		if (/consent\.(youtube|google)\.com/.test(body)) reason += ', consent wall';
+		else if (/unusual traffic|\/sorry\//i.test(body)) reason += ', bot check';
+		else if (!body) reason += ', empty body';
+		else reason += `, ${body.length} bytes`;
+		throw new Error(`Could not find ytInitialData. [${reason}]`);
+	}
+	return JSON.parse(match[1]);
+}
+
+// If the same check is already running, share its result instead of starting
+// another full page download + parse. Entries are always released (settle or
+// hard deadline) so a hung request can never wedge later calls.
+const inflight = new Map();
+function coalesce(key, fn, deadlineMs = 120000) {
+	if (inflight.has(key)) return inflight.get(key).then((r) => ({ ...r }));
+
+	let timer;
+	const work = Promise.resolve().then(fn);
+	const deadline = new Promise((_, reject) => {
+		timer = setTimeout(() => reject(new Error('check exceeded hard deadline')), deadlineMs);
+		timer.unref?.();
+	});
+	const p = Promise.race([work, deadline]).finally(() => {
+		clearTimeout(timer);
+		inflight.delete(key);
+	});
+	inflight.set(key, p);
+	return p.then((r) => ({ ...r }));
+}
+
 function buildYouTubeURL(channelID, type = 'videos') {
 	channelID = channelID.trim();
 	const base = 'https://www.youtube.com';
@@ -94,6 +167,9 @@ function pickMostRecent(items) {
 }
 
 module.exports = {
+	fetchPage,
+	extractInitialData,
+	coalesce,
 	buildYouTubeURL,
 	isMembersOnly,
 	parseYouTubeDate,
