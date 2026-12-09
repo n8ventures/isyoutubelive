@@ -1,10 +1,12 @@
 const {
 	buildYouTubeURL,
+	coalesce,
+	extractInitialData,
+	fetchPage,
 	isMembersOnly,
 	parseYouTubeDate,
 	pickMostRecent,
 } = require('./utils');
-const needle = require('needle');
 
 async function checkVideo(channelID, mode = true) {
 	const yt_url = buildYouTubeURL(channelID, 'videos');
@@ -59,11 +61,8 @@ async function checkVideo(channelID, mode = true) {
 	}
 
 	try {
-		const res = await needle('get', encodeURI(yt_url), { follow_max: 3 });
-		const match = res.body.match(/var ytInitialData = (.*?);<\/script>/s);
-		if (!match) throw new Error('Could not find ytInitialData.');
-
-		const data = JSON.parse(match[1]);
+		const { status, body } = await fetchPage(yt_url);
+		const data = extractInitialData(body, status);
 		const grid = data.contents?.twoColumnBrowseResultsRenderer?.tabs?.find(
 			(t) => t?.tabRenderer?.title === 'Videos',
 		)?.tabRenderer?.content?.richGridRenderer?.contents;
@@ -128,4 +127,18 @@ async function checkVideo(channelID, mode = true) {
 	}
 }
 
-module.exports = checkVideo;
+const API_ERROR = () => ({
+	title: 'API ERROR',
+	url: null,
+	publishedTime: null,
+	videoId: null,
+	isMembersOnly: false,
+	latestIsMembersOnly: false,
+	warning: null,
+});
+
+module.exports = (channelID, mode = true) =>
+	coalesce(`video|${channelID}|${mode}`, () => checkVideo(channelID, mode)).catch((e) => {
+		console.error('[YT VIDEO CHECK ERROR]', e.message);
+		return API_ERROR();
+	});
