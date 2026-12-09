@@ -1,6 +1,4 @@
-const { buildYouTubeURL } = require('./utils');
-
-const needle = require('needle');
+const { buildYouTubeURL, coalesce, fetchPage } = require('./utils');
 
 function extractJsonAfter(body, marker) {
 	const start = body.indexOf(marker);
@@ -46,15 +44,7 @@ async function checkLive(channelID) {
 	};
 
 	try {
-		const res = await needle('get', encodeURI(yt_url), {
-			follow_max: 3,
-			headers: {
-				'User-Agent':
-					'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-				'Accept-Language': 'en-US,en;q=0.9',
-			},
-		});
-		const body = typeof res.body === 'string' ? res.body : res.body.toString('utf8');
+		const { body } = await fetchPage(yt_url);
 
 		const playerJson = extractJsonAfter(body, 'var ytInitialPlayerResponse = ');
 		if (playerJson) {
@@ -120,7 +110,7 @@ async function checkLive(channelID) {
 		response.url = canonical;
 		return response;
 	} catch (error) {
-		console.error('[YT CHECK ERROR]', error);
+		console.error('[YT CHECK ERROR]', error.message);
 		return {
 			is_live: false,
 			is_upcoming: false,
@@ -132,4 +122,15 @@ async function checkLive(channelID) {
 	}
 }
 
-module.exports = checkLive;
+module.exports = (channelID) =>
+	coalesce(`live|${channelID}`, () => checkLive(channelID)).catch((e) => {
+		console.error('[YT CHECK ERROR]', e.message);
+		return {
+			is_live: false,
+			is_upcoming: false,
+			title: 'API ERROR',
+			url: null,
+			videoId: null,
+			startTime: null,
+		};
+	});
