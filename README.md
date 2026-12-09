@@ -11,47 +11,49 @@ Originally created by [Amith VP](https://github.com/amith-vp), maintained and ex
 
 [![NPM](https://nodei.co/npm/@n8ventures/isyoutubelive.png?compact=true)](https://npmjs.org/package/@n8ventures/isyoutubelive)
 
-
 NPM Module to check whether YouTube channel is live or not. WITHOUT YOUTUBE API KEY <br>
 Return object with live status, video title, video url.
 
 Now also returns latest YouTube channel upload with `checkVideo(channel)` and latest YouTube short with `checkShort(channel)`
 
-
 ## Installation
 
-``` bash
+```bash
 npm i @n8ventures/isyoutubelive
 ```
 
 ## Usage
 
-
 ```js
-const { checkLive, checkVideo, checkShort } = require("@n8ventures/isyoutubelive")
+const {
+	checkLive,
+	checkVideo,
+	checkShort,
+} = require("@n8ventures/isyoutubelive")
 
-const channel = '@LinusTechTips'; // Can be Channel ID, @Handle, YT URLs
+const channel = "@LinusTechTips" // Can be Channel ID, @Handle, YT URLs
 
-const liveData = await checkLive(channel);
-console.log('Live Data:', liveData);
+const liveData = await checkLive(channel)
+console.log("Live Data:", liveData)
 
-const videoData = await checkVideo(channel);
-console.log('Latest Video:', videoData);
+const videoData = await checkVideo(channel)
+console.log("Latest Video:", videoData)
 
-const shortData = await checkShort(channel);
-console.log('Latest Short:', shortData);
+const shortData = await checkShort(channel)
+console.log("Latest Short:", shortData)
 ```
 
 Supported `channel` formats:
 
 ```js
-'@LinusTechTips'
-'UCXuqSBlHAE6Xw-yeJA0Tunw'
-'https://www.youtube.com/@LinusTechTips'
-'https://www.youtube.com/channel/UCXuqSBlHAE6Xw-yeJA0Tunw'
+"@LinusTechTips"
+"UCXuqSBlHAE6Xw-yeJA0Tunw"
+"https://www.youtube.com/@LinusTechTips"
+"https://www.youtube.com/channel/UCXuqSBlHAE6Xw-yeJA0Tunw"
 ```
 
-`checkLive()` returns 
+`checkLive()` returns
+
 ```js
 {
   is_live: boolean,
@@ -60,11 +62,12 @@ Supported `channel` formats:
   url: string | null,
   videoId: string | null,
   startTime: string | null,
-} 
+}
 ```
 
 `checkVideo()` returns
-```js 
+
+```js
 {
   title: string,
   url: string,
@@ -73,32 +76,36 @@ Supported `channel` formats:
   isMembersOnly: boolean,
   latestIsMembersOnly?: boolean,
   warning: string | null,
-} 
+}
 ```
 
-`checkShort()` returns the same structure as `checkVideo()`
-```js 
+`checkShort()` returns the same structure as `checkVideo()`, plus an exact timestamp
+
+```js
 {
   title: string,
   url: string,
-  publishedTime: string,
+  publishedTime: string,       // e.g. 'Dec 8, 2026'
+  publishedAt: string | null,  // exact ISO 8601, e.g. '2026-12-08T10:57:54-08:00'
   videoId: string,
   isMembersOnly: boolean,
   latestIsMembersOnly?: boolean,
   warning: string | null,
-} 
+}
 ```
 
 If you want the possibility of including Members Only videos/shorts, you can use `mode=false` meaning it should try to detect Members Only stuff. Due to how YouTube exposes channel data, detection of members-only uploads is not guaranteed in all cases.
+
 ```js
-await checkVideo(channel, false);
-await checkShort(channel, false);
+await checkVideo(channel, false)
+await checkShort(channel, false)
 ```
 
 `mode='membersOnly'` will only capture Members Only content. However this will not include the `latestIsMembersOnly` field.
+
 ```js
-await checkVideo(channel, 'membersOnly');
-await checkShort(channel, 'membersOnly');
+await checkVideo(channel, "membersOnly")
+await checkShort(channel, "membersOnly")
 ```
 
 More info below
@@ -108,13 +115,13 @@ More info below
 When using:
 
 ```js
-await checkVideo(channel, 'membersOnly');
+await checkVideo(channel, "membersOnly")
 ```
 
 or
 
 ```js
-await checkShort(channel, 'membersOnly');
+await checkShort(channel, "membersOnly")
 ```
 
 the returned object will not include:
@@ -135,6 +142,25 @@ Example:
 
 ```js
 {
-  startTime: '2026-06-17T14:00:00.000Z'
+	startTime: "2026-06-17T14:00:00.000Z"
 }
 ```
+
+## Reliability notes
+
+- When YouTube can't be read (timeout, consent wall, bot check, unreadable page) the check returns `title: 'API ERROR'` and logs why. Treat it as "no information" and try again later; it is never a sign that something new was uploaded.
+- `checkShort` returns `API ERROR` rather than guess when it can't verify that the newest listed short really is the newest. It never falls back to an older short.
+- Every request has connect/response/read timeouts and closes its connection afterwards, so a stalled YouTube response can't pile up in a long-running process.
+- Identical checks that overlap in time (same channel and type) share one request.
+- A short's publish date is remembered after it is first read, so an unchanged channel only costs one page fetch on later checks.
+
+## Changelog
+
+### 2.3.0
+
+- Fix: `checkShort` could report an older short when a date lookup failed. Dates now come from the watch page's player data (exact timestamp) with the visible date as a fallback, and the check fails closed.
+- New: `publishedAt` (ISO 8601) on short results.
+- Fix: stalled requests were never aborted (no response/read timeouts), which could accumulate in long-running bots. Added timeouts and `Connection: close`.
+- Fix: overlapping identical checks are coalesced into one request.
+- Fix: `checkVideo`/`checkShort` now send the same browser headers as `checkLive`; errors say why the page couldn't be read (consent wall, bot check, empty body).
+- Fix: avoids Node's `DEP0184` deprecation warning by not requesting compressed responses.
