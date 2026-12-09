@@ -5,14 +5,15 @@
 	"main": "index.js",
 	"types": "index.d.ts",
 	"scripts": {
-		"test": "echo \"Error: no test specified\" && exit 1"
+		"test": "echo \"Error: no test specified\" && exit 1",
+		"diagnose": "node --expose-gc diagnostics.js"
 	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/n8ventures/isyoutubelive.git"
 	},
 	"author": {
-		"name": "N8",
+		"name": "N8VENTURES",
 		"url": "https://github.com/n8ventures"
 	},
 	"contributors": [
