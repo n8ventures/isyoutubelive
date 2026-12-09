@@ -17,7 +17,10 @@ export interface VideoData {
   warning: string | null;
 }
 
-export type ShortData = VideoData;
+export interface ShortData extends VideoData {
+  /** Exact ISO 8601 publish timestamp when it could be read, otherwise `null`. */
+  publishedAt: string | null;
+}
 export type CheckMode = boolean | 'membersOnly';
 
 
