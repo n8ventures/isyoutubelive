@@ -2,6 +2,7 @@ const {
 	buildYouTubeURL,
 	coalesce,
 	extractInitialData,
+	fetchInitialData,
 	fetchPage,
 	isMembersOnly,
 	parseYouTubeDate,
@@ -61,8 +62,7 @@ async function checkVideo(channelID, mode = true) {
 	}
 
 	try {
-		const { status, body } = await fetchPage(yt_url);
-		const data = extractInitialData(body, status);
+		const data = await fetchInitialData(yt_url);
 		const grid = data.contents?.twoColumnBrowseResultsRenderer?.tabs?.find(
 			(t) => t?.tabRenderer?.title === 'Videos',
 		)?.tabRenderer?.content?.richGridRenderer?.contents;
