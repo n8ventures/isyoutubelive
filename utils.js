@@ -37,12 +37,10 @@ async function fetchPage(url, overrides = {}) {
 	return { status: res.statusCode, body };
 }
 
-// Pulls the JSON object that follows `marker` out of a page by matching braces (string-aware),
+// Pulls the JSON object that starts at body[jsonStart] by matching braces (string-aware),
 // so it does not depend on what comes after the object.
-function extractJsonAfter(body, marker) {
-	const start = body.indexOf(marker);
-	if (start === -1) return null;
-	const jsonStart = start + marker.length;
+function extractJsonFrom(body, jsonStart) {
+	if (body[jsonStart] !== '{') return null;
 	let depth = 0,
 		inString = false,
 		escape = false;
@@ -65,6 +63,69 @@ function extractJsonAfter(body, marker) {
 		else if (ch === '}') {
 			depth--;
 			if (depth === 0) return body.slice(jsonStart, i + 1);
+		}
+	}
+	return null;
+}
+
+// Pulls the JSON object that follows `marker`. The object must start right after the
+// marker: pages that assign `ytInitialData = JSON.parse(el.textContent)` have no object
+// there, and scanning on from that point only matches unrelated braces.
+function extractJsonAfter(body, marker) {
+	const start = body.indexOf(marker);
+	if (start === -1) return null;
+	let i = start + marker.length;
+	while (i < body.length && /\s/.test(body[i])) i++;
+	return extractJsonFrom(body, i);
+}
+
+const decodeEntities = (s) =>
+	s
+		.replace(/&quot;/g, '"')
+		.replace(/&#0*39;|&apos;/g, "'")
+		.replace(/&lt;/g, '<')
+		.replace(/&gt;/g, '>')
+		.replace(/&amp;/g, '&');
+
+// Newer layout: the data sits in a DOM element and the page runs
+//   ytDataEl = document.getElementById('...'); ytInitialData = JSON.parse(ytDataEl.textContent)
+// Read that element's text directly. Falls back to "a <script> whose body is a bare object
+// starting {"responseContext"", which is how the data begins, so it works without knowing the id.
+function extractFromDataElement(body) {
+	const assign = body.match(/ytDataEl\s*=\s*([^;]{0,200});/);
+	if (assign) {
+		const id =
+			assign[1].match(/getElementById\(\s*['"]([^'"]+)['"]/)?.[1] ??
+			assign[1].match(/#([\w-]+)/)?.[1];
+		if (id) {
+			const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			const open = new RegExp(`<([a-z0-9-]+)[^>]*\\sid=["']${esc}["'][^>]*>`, 'i').exec(body);
+			if (open) {
+				const from = open.index + open[0].length;
+				const to = body.indexOf(`</${open[1]}`, from);
+				if (to !== -1) {
+					const raw = body.slice(from, to).trim();
+					for (const text of [raw, decodeEntities(raw)]) {
+						try {
+							return JSON.parse(text);
+						} catch {
+							// try the decoded form
+						}
+					}
+				}
+			}
+		}
+	}
+
+	const bare = /<script[^>]*>\s*(?=\{"responseContext")/.exec(body);
+	if (bare) {
+		const json = extractJsonFrom(body, bare.index + bare[0].length);
+		if (json) {
+			try {
+				return JSON.parse(json);
+			} catch {
+				// give up below
+			}
 		}
 	}
 	return null;
@@ -100,6 +161,9 @@ function extractInitialData(body, status) {
 		}
 	}
 
+	const fromElement = extractFromDataElement(body);
+	if (fromElement) return fromElement;
+
 	let reason = `HTTP ${status}`;
 	if (/consent\.(youtube|google)\.com/.test(body)) reason += ', consent wall';
 	else if (/unusual traffic|\/sorry\//i.test(body)) reason += ', bot check';
@@ -108,6 +172,8 @@ function extractInitialData(body, status) {
 		reason += `, ${body.length} bytes`;
 		const title = body.match(/<title>([^<]{0,60})/)?.[1];
 		if (title) reason += `, title ${JSON.stringify(title)}`;
+		const el = body.indexOf('ytDataEl');
+		if (el !== -1) reason += `, ytDataEl at ${el}: ${JSON.stringify(body.slice(Math.max(0, el - 120), el + 200))}`;
 		const at = body.indexOf('ytInitialData');
 		reason +=
 			at === -1
@@ -115,6 +181,25 @@ function extractInitialData(body, status) {
 				: `, "ytInitialData" at ${at}: ${JSON.stringify(body.slice(Math.max(0, at - 15), at + 50))}`;
 	}
 	throw new Error(`Could not find ytInitialData. [${reason}]`);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// fetchPage + extractInitialData, retried once when the page can't be parsed:
+// YouTube serves different page variants from one request to the next.
+async function fetchInitialData(url, attempts = 2) {
+	let lastError;
+	for (let attempt = 1; attempt <= attempts; attempt++) {
+		try {
+			const { status, body } = await fetchPage(url);
+			return extractInitialData(body, status);
+		} catch (error) {
+			lastError = error;
+			if (!/Could not find ytInitialData/.test(error.message)) break; // timeouts etc: not a variant issue
+			if (attempt < attempts) await sleep(400);
+		}
+	}
+	throw lastError;
 }
 
 // If the same check is already running, share its result instead of starting
@@ -235,8 +320,10 @@ function pickMostRecent(items) {
 
 module.exports = {
 	fetchPage,
+	fetchInitialData,
 	extractInitialData,
 	extractJsonAfter,
+	extractJsonFrom,
 	coalesce,
 	buildYouTubeURL,
 	isMembersOnly,
