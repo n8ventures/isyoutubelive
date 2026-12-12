@@ -1,35 +1,4 @@
-const { buildYouTubeURL, coalesce, fetchPage } = require('./utils');
-
-function extractJsonAfter(body, marker) {
-	const start = body.indexOf(marker);
-	if (start === -1) return null;
-	const jsonStart = start + marker.length;
-	let depth = 0,
-		inString = false,
-		escape = false;
-	for (let i = jsonStart; i < body.length; i++) {
-		const ch = body[i];
-		if (escape) {
-			escape = false;
-			continue;
-		}
-		if (ch === '\\') {
-			escape = true;
-			continue;
-		}
-		if (ch === '"') {
-			inString = !inString;
-			continue;
-		}
-		if (inString) continue;
-		if (ch === '{') depth++;
-		else if (ch === '}') {
-			depth--;
-			if (depth === 0) return body.slice(jsonStart, i + 1);
-		}
-	}
-	return null;
-}
+const { buildYouTubeURL, coalesce, extractJsonAfter, fetchPage } = require('./utils');
 
 async function checkLive(channelID) {
 	const yt_url = buildYouTubeURL(channelID, 'live');

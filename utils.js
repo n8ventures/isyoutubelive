@@ -37,17 +37,84 @@ async function fetchPage(url, overrides = {}) {
 	return { status: res.statusCode, body };
 }
 
-function extractInitialData(body, status) {
-	const match = body.match(/var ytInitialData = (.*?);<\/script>/s);
-	if (!match) {
-		let reason = `HTTP ${status}`;
-		if (/consent\.(youtube|google)\.com/.test(body)) reason += ', consent wall';
-		else if (/unusual traffic|\/sorry\//i.test(body)) reason += ', bot check';
-		else if (!body) reason += ', empty body';
-		else reason += `, ${body.length} bytes`;
-		throw new Error(`Could not find ytInitialData. [${reason}]`);
+// Pulls the JSON object that follows `marker` out of a page by matching braces (string-aware),
+// so it does not depend on what comes after the object.
+function extractJsonAfter(body, marker) {
+	const start = body.indexOf(marker);
+	if (start === -1) return null;
+	const jsonStart = start + marker.length;
+	let depth = 0,
+		inString = false,
+		escape = false;
+	for (let i = jsonStart; i < body.length; i++) {
+		const ch = body[i];
+		if (escape) {
+			escape = false;
+			continue;
+		}
+		if (ch === '\\') {
+			escape = true;
+			continue;
+		}
+		if (ch === '"') {
+			inString = !inString;
+			continue;
+		}
+		if (inString) continue;
+		if (ch === '{') depth++;
+		else if (ch === '}') {
+			depth--;
+			if (depth === 0) return body.slice(jsonStart, i + 1);
+		}
 	}
-	return JSON.parse(match[1]);
+	return null;
+}
+
+const INITIAL_DATA_MARKERS = [
+	'var ytInitialData = ',
+	'window["ytInitialData"] = ',
+	"window['ytInitialData'] = ",
+	'window.ytInitialData = ',
+	'ytInitialData = ',
+];
+
+function extractInitialData(body, status) {
+	// Fast path: the layout YouTube serves almost all the time.
+	const match = body.match(/var ytInitialData = (.*?);<\/script>/s);
+	if (match) {
+		try {
+			return JSON.parse(match[1]);
+		} catch {
+			// fall through to the tolerant path
+		}
+	}
+
+	// Tolerant path: other assignment styles, or extra code after the object.
+	for (const marker of INITIAL_DATA_MARKERS) {
+		const json = extractJsonAfter(body, marker);
+		if (!json) continue;
+		try {
+			return JSON.parse(json);
+		} catch {
+			// try the next marker
+		}
+	}
+
+	let reason = `HTTP ${status}`;
+	if (/consent\.(youtube|google)\.com/.test(body)) reason += ', consent wall';
+	else if (/unusual traffic|\/sorry\//i.test(body)) reason += ', bot check';
+	else if (!body) reason += ', empty body';
+	else {
+		reason += `, ${body.length} bytes`;
+		const title = body.match(/<title>([^<]{0,60})/)?.[1];
+		if (title) reason += `, title ${JSON.stringify(title)}`;
+		const at = body.indexOf('ytInitialData');
+		reason +=
+			at === -1
+				? ', no "ytInitialData" anywhere in page'
+				: `, "ytInitialData" at ${at}: ${JSON.stringify(body.slice(Math.max(0, at - 15), at + 50))}`;
+	}
+	throw new Error(`Could not find ytInitialData. [${reason}]`);
 }
 
 // If the same check is already running, share its result instead of starting
@@ -169,6 +236,7 @@ function pickMostRecent(items) {
 module.exports = {
 	fetchPage,
 	extractInitialData,
+	extractJsonAfter,
 	coalesce,
 	buildYouTubeURL,
 	isMembersOnly,
