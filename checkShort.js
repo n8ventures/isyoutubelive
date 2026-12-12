@@ -2,6 +2,7 @@ const {
 	buildYouTubeURL,
 	coalesce,
 	extractInitialData,
+	fetchInitialData,
 	fetchPage,
 	parseYouTubeDate,
 	pickMostRecent,
@@ -155,8 +156,7 @@ async function checkShort(channelID, mode = true) {
 	};
 
 	try {
-		const { status, body } = await fetchPage(yt_url);
-		const data = extractInitialData(body, status);
+		const data = await fetchInitialData(yt_url);
 
 		const grid = data.contents?.twoColumnBrowseResultsRenderer?.tabs?.find(
 			(t) => t?.tabRenderer?.title === 'Shorts',
