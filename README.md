@@ -25,31 +25,27 @@ npm i @n8ventures/isyoutubelive
 ## Usage
 
 ```js
-const {
-	checkLive,
-	checkVideo,
-	checkShort,
-} = require("@n8ventures/isyoutubelive")
+const { checkLive, checkVideo, checkShort } = require('@n8ventures/isyoutubelive');
 
-const channel = "@LinusTechTips" // Can be Channel ID, @Handle, YT URLs
+const channel = '@LinusTechTips'; // Can be Channel ID, @Handle, YT URLs
 
-const liveData = await checkLive(channel)
-console.log("Live Data:", liveData)
+const liveData = await checkLive(channel);
+console.log('Live Data:', liveData);
 
-const videoData = await checkVideo(channel)
-console.log("Latest Video:", videoData)
+const videoData = await checkVideo(channel);
+console.log('Latest Video:', videoData);
 
-const shortData = await checkShort(channel)
-console.log("Latest Short:", shortData)
+const shortData = await checkShort(channel);
+console.log('Latest Short:', shortData);
 ```
 
 Supported `channel` formats:
 
 ```js
-"@LinusTechTips"
-"UCXuqSBlHAE6Xw-yeJA0Tunw"
-"https://www.youtube.com/@LinusTechTips"
-"https://www.youtube.com/channel/UCXuqSBlHAE6Xw-yeJA0Tunw"
+'@LinusTechTips';
+'UCXuqSBlHAE6Xw-yeJA0Tunw';
+'https://www.youtube.com/@LinusTechTips';
+'https://www.youtube.com/channel/UCXuqSBlHAE6Xw-yeJA0Tunw';
 ```
 
 `checkLive()` returns
@@ -97,15 +93,15 @@ Supported `channel` formats:
 If you want the possibility of including Members Only videos/shorts, you can use `mode=false` meaning it should try to detect Members Only stuff. Due to how YouTube exposes channel data, detection of members-only uploads is not guaranteed in all cases.
 
 ```js
-await checkVideo(channel, false)
-await checkShort(channel, false)
+await checkVideo(channel, false);
+await checkShort(channel, false);
 ```
 
 `mode='membersOnly'` will only capture Members Only content. However this will not include the `latestIsMembersOnly` field.
 
 ```js
-await checkVideo(channel, "membersOnly")
-await checkShort(channel, "membersOnly")
+await checkVideo(channel, 'membersOnly');
+await checkShort(channel, 'membersOnly');
 ```
 
 More info below
@@ -115,19 +111,19 @@ More info below
 When using:
 
 ```js
-await checkVideo(channel, "membersOnly")
+await checkVideo(channel, 'membersOnly');
 ```
 
 or
 
 ```js
-await checkShort(channel, "membersOnly")
+await checkShort(channel, 'membersOnly');
 ```
 
 the returned object will not include:
 
 ```js
-latestIsMembersOnly
+latestIsMembersOnly;
 ```
 
 because all returned results are already members-only content.
@@ -142,7 +138,7 @@ Example:
 
 ```js
 {
-	startTime: "2026-06-17T14:00:00.000Z"
+	startTime: '2026-06-17T14:00:00.000Z';
 }
 ```
 
@@ -155,6 +151,11 @@ Example:
 - A short's publish date is remembered after it is first read, so an unchanged channel only costs one page fetch on later checks.
 
 ## Changelog
+
+### 2.3.1
+
+- Fix: pages where YouTube doesn't use the usual `var ytInitialData = ...;</script>` layout (other assignment style, or extra code after the data) are now parsed instead of failing with `Could not find ytInitialData`.
+- When a page still can't be read, the error now includes the page title and what surrounds `ytInitialData`, so the cause is visible in logs.
 
 ### 2.3.0
 
