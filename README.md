@@ -152,6 +152,12 @@ Example:
 
 ## Changelog
 
+### 2.3.2
+- Fix: `Could not find ytInitialData` on pages where YouTube no longer puts the data in the script itself. These pages store it in a DOM element and load it with `JSON.parse(ytDataEl.textContent)`. The data is now read from that element, including when its text is HTML-entity-encoded. As a last resort, a `<script>` whose content is a bare `{"responseContext"…}` object is also accepted.
+- Fix: `ytInitialData = JSON.parse(…)` assignments are no longer mistaken for the data. The object has to start directly after the marker.
+- Fix: `checkVideo` and `checkShort` retry once, after a short pause, when a page can't be parsed, since YouTube serves different page variants from one request to the next. Network errors and timeouts are not retried.
+- Improved: when a page still can't be read, the error also shows the code around `ytDataEl`, which makes new layout changes easy to diagnose.
+
 ### 2.3.1
 
 - Fix: pages where YouTube doesn't use the usual `var ytInitialData = ...;</script>` layout (other assignment style, or extra code after the data) are now parsed instead of failing with `Could not find ytInitialData`.
